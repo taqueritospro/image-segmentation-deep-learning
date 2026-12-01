@@ -22,7 +22,7 @@ Desde la raíz del repositorio y con el entorno activo:
 python src/download_data.py
 ```
 
-El script descarga el zip oficial, que pesa alrededor de 1 GB, después lo descomprime en `data/`, borra el zip y verifica que estén las 20,210 imágenes de entrenamiento con las 2,000 de validación con máscaras, en caso de que el dataset ya está en `data/` solo hace la verificación.
+El script descarga el zip oficial, que pesa alrededor de 1 GB, después lo descomprime en `data/`, borra el zip y verifica que estén las 20,210 imágenes de entrenamiento con las 2,000 de validación con máscaras, en caso de que el dataset ya esté en `data/` solo hace la verificación.
 
 ### Exploración
 
@@ -84,6 +84,18 @@ EOF
 
 La ruta usa `lib*` porque algunas distribuciones crean el entorno en `lib` y otras, como Fedora, en `lib64`. Después hay que abrir una terminal nueva, activar el entorno y volver a comprobar la GPU.
 
+### TensorFlow solo usa una parte de la memoria de la GPU
+
+Con su configuración por defecto TensorFlow solo logró reservar 2,176 MB de los 4 GB de la RTX 3050, con el administrador de memoria `cuda_malloc_async` de CUDA llegó a 3,648 MB y por eso el entrenamiento se hizo con esta configuración. Para usarla cada vez que se activa el entorno:
+
+```bash
+cat >> .venv/bin/activate << 'EOF'
+
+# Administrador de memoria de CUDA, permite que TensorFlow use más memoria de la GPU
+export TF_GPU_ALLOCATOR=cuda_malloc_async
+EOF
+```
+
 ## Estructura del repositorio
 
 ```
@@ -106,29 +118,25 @@ Todos los comandos se corren desde la raíz del repositorio y con el entorno act
 python src/train.py
 ```
 
-El nombre del experimento y sus hiperparámetros están como constantes al inicio de `src/train.py`, para un experimento nuevo se cambian esas líneas, el script guarda el mejor modelo según el mIoU de validación en `models/<experimento>.keras`, el historial y las curvas de loss y mIoU en `results/experimentos/<experimento>/` y agrega una fila a `results/experimentos/tabla_experimentos.csv`.
+El script pide el nombre del experimento, una descripción, el número de épocas, la tasa de aprendizaje y si se usa data augmentation, si ya existe un modelo con ese nombre pide otro para no sobrescribir un entrenamiento anterior. Los filtros iniciales, los niveles de la U-Net y el dropout siguen como constantes al inicio de `src/train.py`. El mejor modelo según el mIoU de validación se guarda en `models/<experimento>.keras`, el historial y las curvas de loss y mIoU en `results/experimentos/<experimento>/` y se agrega una fila a `results/experimentos/tabla_experimentos.csv`.
 
 Cada entrenamiento de 50 épocas tarda alrededor de 4 horas con una RTX 3050 de 4 GB.
 
 ### Evaluación
 
 ```bash
-python src/evaluate.py v2
+python src/evaluate.py
 ```
 
-Evalúa el modelo indicado en validación y en prueba, calcula la loss, la exactitud por píxel, el mIoU y el IoU de cada clase y lo compara con la frecuencia de cada clase en entrenamiento, los resultados se guardan en `results/evaluacion/<experimento>/`.
+Pide el nombre del modelo, lo evalúa en validación y en prueba, calcula la loss, la exactitud por píxel, el mIoU y el IoU de cada clase y lo compara con la frecuencia de cada clase en entrenamiento, los resultados se guardan en `results/evaluacion/<experimento>/`.
 
 ### Predicciones
 
 ```bash
-# Puede hacerse en una foto directamente
-python src/predict.py v2 ruta/a/foto.jpg
-
-# O en su defecto una carpeta
-python src/predict.py v2 ruta/a/carpeta/
+python src/predict.py
 ```
 
-Recibe una o varias fotos o carpetas, predice la clase de cada píxel y guarda una figura por foto en `results/predicciones/<experimento>/` con la foto original, la máscara predicha y la máscara sobre la foto, en caso de que la foto sea del dataset también muestra la máscara real, en la consola imprime las clases detectadas con el porcentaje de la foto que ocupa cada una, las figuras no se suben al repositorio porque pueden mostrar imágenes de ADE20K.
+Pide el nombre del modelo y después la ruta de una foto a la vez hasta que se deja vacía, para cada foto predice la clase de cada píxel y guarda una figura por foto en `results/predicciones/<experimento>/` con la foto original, la máscara predicha y la máscara sobre la foto, en caso de que la foto sea del dataset también muestra la máscara real, en la consola imprime las clases detectadas con el porcentaje de la foto que ocupa cada una, las figuras no se suben al repositorio porque pueden mostrar imágenes de ADE20K.
 
 ### Interfaz
 
@@ -143,10 +151,10 @@ Abre en el navegador una página local en `http://localhost:8501` donde se elige
 ```bash
 python src/data.py
 python src/gpu_memory_probe.py
-python src/gpu_benchmark.py
+python src/gpu_benchmark.py --allocator async
 ```
 
-`data.py` revisa el pipeline de datos, `gpu_memory_probe.py` mide cuánta memoria de la GPU puede reservar TensorFlow y `gpu_benchmark.py` mide el tiempo por paso con distintos tamaños de batch, filtros y precisión numérica.
+`data.py` revisa el pipeline de datos y mide la velocidad con y sin caché y la RAM usada, `gpu_memory_probe.py` mide cuánta memoria de la GPU puede reservar TensorFlow con cada configuración de memoria y `gpu_benchmark.py` mide el tiempo por paso de una U-Net de prueba con distintos tamaños de batch, filtros y precisión numérica, con `--allocator async` usa el mismo administrador de memoria del entrenamiento y guarda el resultado en `results/gpu/benchmark_async.csv`.
 
 ## Resultados
 

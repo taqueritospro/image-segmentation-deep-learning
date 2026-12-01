@@ -5,10 +5,6 @@
 data/*
 !data/.gitkeep
 
-# Modelos entrenados: pueden superar el límite de 100 MB de GitHub
-models/*
-!models/.gitkeep
-
 # Python
 __pycache__/
 *.py[cod]

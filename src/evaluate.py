@@ -1,10 +1,7 @@
-''' Evalúa un experimento en validación y prueba: métricas generales, IoU de cada clase y su relación con la frecuencia de la clase '''
-
-import sys
+''' Evalúa un modelo en validación y prueba con métricas generales, IoU de cada clase y su relación con la frecuencia de la clase '''
 
 import matplotlib
 
-# Backend sin ventana: las gráficas solo se guardan como archivo
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
@@ -18,65 +15,81 @@ from explore_data import load_class_names
 
 EXPLORATION_FILE = RESULTS_DIR / "exploracion" / "distribucion_clases.csv"
 
+def evaluate_dataset(model, dataset):
+    ''' Recorre un conjunto, calcula su loss y arma la matriz de confusión sin contar los píxeles con peso 0 '''
 
-def confusion_and_loss(model, dataset):
-    ''' Recorre un conjunto y acumula la matriz de confusión y la loss, sin contar los píxeles con peso 0 '''
+    # La fila es la clase real y la columna la clase predicha
+    confusion = np.zeros((NUM_CLASSES, NUM_CLASSES), dtype = np.int64)
 
-    confusion = np.zeros((NUM_CLASSES, NUM_CLASSES), dtype=np.int64)
-    loss_function = tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True, reduction=None)
-    loss_sum, pixel_count = 0.0, 0
+    # reduction = None regresa la loss de cada píxel en lugar del promedio
+    loss_function = tf.keras.losses.SparseCategoricalCrossentropy(from_logits = True, reduction = None)
+    loss_sum = 0.0
+    pixel_count = 0
 
     for images, masks, weights in dataset:
-        logits = model(images, training=False)
-        predicted = tf.argmax(logits, axis=-1).numpy()
+        logits = model(images, training = False)
 
-        # La loss se calcula igual que en el entrenamiento: suma de los píxeles válidos entre todos los píxeles
+        # La clase predicha de cada píxel es la de mayor calificación
+        predicted = tf.argmax(logits, axis = -1)
+
+        # Suma del loss de los píxeles con peso 1 entre todos los píxeles
         pixel_loss = loss_function(masks, logits).numpy()
         loss_sum += float(np.sum(pixel_loss * weights.numpy()))
         pixel_count += weights.numpy().size
 
-        # Solo los píxeles con peso 1 entran a la matriz de confusión
-        valid = weights.numpy() > 0
-        true_labels = masks.numpy()[valid]
-        pred_labels = predicted[valid]
-
-        # Cada par (clase real, clase predicha) se convierte en una posición de la matriz y se cuenta
-        confusion += np.bincount(true_labels * NUM_CLASSES + pred_labels, minlength=NUM_CLASSES ** 2).reshape(NUM_CLASSES, NUM_CLASSES)
+        # confusion_matrix cuenta cada par (clase real vs clase predicha) con peso 0 en el píxel no cuenta
+        confusion += tf.math.confusion_matrix(
+            tf.reshape(masks, [-1]),
+            tf.reshape(predicted, [-1]),
+            num_classes = NUM_CLASSES,
+            weights = tf.reshape(weights, [-1]),
+        ).numpy()
 
     return confusion, loss_sum / pixel_count
-
 
 def metrics_from_confusion(confusion):
     ''' Calcula la exactitud por píxel, el IoU de cada clase y el mIoU a partir de la matriz de confusión '''
 
+    # La diagonal son los píxeles bien clasificados de cada clase
     true_positives = np.diag(confusion)
+
+    # Suma de la columna menos la diagonal, píxeles que se predijeron de esa clase pero eran de otra
     false_positives = confusion.sum(axis=0) - true_positives
+
+    # Suma de la fila menos la diagonal, píxeles de esa clase que se predijeron como otra
     false_negatives = confusion.sum(axis=1) - true_positives
 
     accuracy = true_positives.sum() / confusion.sum()
 
-    # IoU = intersección entre unión; las clases que no aparecen ni se predicen se marcan como NaN y no cuentan en el promedio
+    # IoU = intersección entre unión
     union = true_positives + false_positives + false_negatives
-    iou = np.where(union > 0, true_positives / np.maximum(union, 1), np.nan)
-    return accuracy, iou, np.nanmean(iou)
+    iou = np.zeros(NUM_CLASSES)
+    
+    for c in range(NUM_CLASSES):
+        if union[c] > 0:
+            iou[c] = true_positives[c] / union[c]
+        else:
+
+            # La clase no aparece ni se predice, no se puede calcular y no cuenta en el promedio
+            iou[c] = np.nan
+
+    # nanmean promedia ignorando los NaN
+    miou = np.nanmean(iou)
+    
+    return accuracy, iou, miou
 
 
 def plot_iou_vs_frequency(table, output_file):
-    ''' Grafica el IoU de cada clase en prueba contra el porcentaje de píxeles que ocupa en entrenamiento '''
+    ''' Grafica el IoU de cada clase en prueba vs el porcentaje de píxeles que ocupa en entrenamiento '''
 
-    plt.rcParams.update({
-        "font.family": "serif",
-        "font.serif": ["Times New Roman", "Liberation Serif", "DejaVu Serif"],
-        "font.size": 8,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.grid": True,
-        "grid.color": "#e1e0d9",
-        "grid.linewidth": 0.5,
-    })
+    plt.rcParams["font.family"] = "serif"
+    plt.rcParams["font.serif"] = ["Times New Roman", "Liberation Serif"]
+    plt.rcParams["font.size"] = 8
 
     fig, ax = plt.subplots(figsize=(3.5, 2.6))
-    ax.scatter(table["pct_pixeles_entrenamiento"], table["iou_prueba"], s=10, color="#2a78d6", alpha=0.8)
+    ax.scatter(table["pct_pixeles_entrenamiento"], table["iou_prueba"], s=10, color="#2a78d6")
+
+    # Escala logarítmica porque las clases van de más del 15% a menos del 0.1% de los píxeles
     ax.set_xscale("log")
     ax.set_xlabel("Porcentaje de píxeles en entrenamiento (escala logarítmica)")
     ax.set_ylabel("IoU en prueba")
@@ -87,21 +100,29 @@ def plot_iou_vs_frequency(table, output_file):
 def main():
     ''' Evalúa el modelo indicado y guarda sus métricas en results/evaluacion/ '''
 
-    # El nombre del experimento se pasa al correr el script, por ejemplo: python src/evaluate.py v1
-    experiment = sys.argv[1] if len(sys.argv) > 1 else "v1"
+    experiment = input("Ingrese el nombre del modelo a evaluar: ").strip()
+
+    # Se vuelve a pedir el nombre hasta que exista el modelo en models/
+    while not (MODELS_DIR / f"{experiment}.keras").exists():
+        print(f"No existe models/{experiment}.keras, intenta de nuevo")
+        experiment = input("Ingrese el nombre del modelo a evaluar: ").strip()
+
     output_dir = RESULTS_DIR / "evaluacion" / experiment
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # compile=False porque solo se necesita el modelo para predecir, no para seguir entrenando
-    model = tf.keras.models.load_model(MODELS_DIR / f"{experiment}.keras", compile=False)
+    # compile = False porque solo se necesita el modelo para predecir, no para seguir entrenando
+    model = tf.keras.models.load_model(MODELS_DIR / f"{experiment}.keras", compile = False)
+
+    # El conjunto de entrenamiento no se evalúa, se queda en _
     _, val_batches, test_batches = get_datasets()
 
     names = load_class_names()
-    summary, iou_columns = [], {}
+    summary = []
+    iou_by_set = {}
 
     for name, dataset in [("validacion", val_batches), ("prueba", test_batches)]:
-        print(f"Evaluando {name}...", flush=True)
-        confusion, loss = confusion_and_loss(model, dataset)
+        print(f"Evaluando {name}...")
+        confusion, loss = evaluate_dataset(model, dataset)
         accuracy, iou, miou = metrics_from_confusion(confusion)
 
         summary.append({
@@ -112,36 +133,37 @@ def main():
             "clases_con_iou_0": int(np.sum(iou == 0)),
             "clases_con_iou_mayor_a_0.5": int(np.sum(iou > 0.5)),
         })
-        iou_columns[f"iou_{name}"] = np.round(iou, 4)
+        iou_by_set[name] = np.round(iou, 4)
 
     summary = pd.DataFrame(summary)
-    summary.to_csv(output_dir / "metricas.csv", index=False, encoding="utf-8-sig")
+    summary.to_csv(output_dir / "metricas.csv", index = False, encoding = "utf-8-sig")
 
     # La clase k del modelo corresponde a la clase k + 1 del dataset, porque la clase 0 se ignoró
-    table = pd.DataFrame({"id_dataset": range(1, NUM_CLASSES + 1), "nombre": [names.get(c, str(c)) for c in range(1, NUM_CLASSES + 1)]})
-    for column, values in iou_columns.items():
-        table[column] = values
+    table = pd.DataFrame()
+    table["id_dataset"] = range(1, NUM_CLASSES + 1)
+    table["nombre"] = [names[c] for c in range(1, NUM_CLASSES + 1)]
+    table["iou_validacion"] = iou_by_set["validacion"]
+    table["iou_prueba"] = iou_by_set["prueba"]
 
-    # Si existe la exploración, se agrega la frecuencia de cada clase para comparar desbalance contra IoU
-    if EXPLORATION_FILE.exists():
-        frequency = pd.read_csv(EXPLORATION_FILE, encoding="utf-8-sig")[["id", "pct_pixeles_entrenamiento"]]
-        table = table.merge(frequency, left_on="id_dataset", right_on="id", how="left").drop(columns="id")
-        plot_iou_vs_frequency(table, output_dir / "iou_vs_frecuencia.png")
+    # Se agrega el porcentaje de píxeles de cada clase que calculó explore_data.py para comparar frecuencia contra IoU
+    frequency = pd.read_csv(EXPLORATION_FILE, encoding = "utf-8-sig")
+    table["pct_pixeles_entrenamiento"] = frequency["pct_pixeles_entrenamiento"][1:].values
+
+    plot_iou_vs_frequency(table, output_dir / "iou_vs_frecuencia.png")
 
     table = table.sort_values("iou_prueba", ascending=False)
-    table.to_csv(output_dir / "iou_por_clase.csv", index=False, encoding="utf-8-sig")
+    table.to_csv(output_dir / "iou_por_clase.csv", index = False, encoding = "utf-8-sig")
 
-    print(f"\nExperimento {experiment}")
-    print(summary.to_string(index=False))
+    print(f"\nModelo {experiment}")
+    print(summary.to_string(index = False))
     print("\nClases con mayor IoU en prueba:")
-    print(table.head(10)[["nombre", "iou_validacion", "iou_prueba"]].to_string(index=False))
+    print(table.head(10)[["nombre", "iou_validacion", "iou_prueba"]].to_string(index = False))
     print("\nClases con menor IoU en prueba:")
-    print(table.tail(10)[["nombre", "iou_validacion", "iou_prueba"]].to_string(index=False))
+    print(table.tail(10)[["nombre", "iou_validacion", "iou_prueba"]].to_string(index = False))
 
-    # Correlación de rangos: indica si las clases más frecuentes tienden a tener mejor IoU
-    if "pct_pixeles_entrenamiento" in table:
-        correlation = table["pct_pixeles_entrenamiento"].rank().corr(table["iou_prueba"].rank())
-        print(f"\nCorrelación de rangos entre frecuencia de la clase e IoU en prueba: {correlation:.2f}")
+    # Correlación de Spearman, usa el orden de las clases y no sus valores, indica si las más frecuentes tienden a tener mejor IoU
+    correlation = table["pct_pixeles_entrenamiento"].corr(table["iou_prueba"], method="spearman")
+    print(f"\nCorrelación entre frecuencia de la clase e IoU en prueba: {correlation:.2f}")
 
     print(f"\nResultados guardados en {output_dir}")
 

@@ -1,11 +1,9 @@
 ''' Segmenta fotos con un modelo entrenado y guarda una figura por foto con la máscara predicha y las clases detectadas '''
 
-import sys
 from pathlib import Path
 
 import matplotlib
 
-# Backend sin ventana: las figuras solo se guardan como archivo
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
@@ -17,161 +15,169 @@ from PIL import Image, ImageOps
 from config import ANNOTATIONS_DIR, IMG_SIZE, MODELS_DIR, NUM_CLASSES, RESULTS_DIR, SEED, SPLITS
 from explore_data import load_class_names
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
-
-# Número máximo de clases que se muestran en la leyenda, de la que ocupa más área a la que ocupa menos
+# Número máximo de clases que se muestran, de la que ocupa más área a la que ocupa menos
 LEGEND_CLASSES = 10
 
-# Un color fijo por clase; con la semilla siempre salen los mismos colores
-COLORS = np.random.default_rng(SEED).integers(0, 256, (NUM_CLASSES, 3), dtype=np.uint8)
-
+# Un color fijo por clase
+COLORS = np.random.default_rng(SEED).integers(0, 256, (NUM_CLASSES, 3), dtype = np.uint8)
 
 def load_image(path):
-    ''' Lee una foto con 3 canales y regresa la foto original y la versión preparada para el modelo '''
+    ''' Lee una foto con 3 canales y regresa la foto original y la versión preparada del modelo '''
 
-    # exif_transpose endereza las fotos de celular, que muchas veces se guardan giradas con una etiqueta de orientación
+    # exif_transpose endereza las fotos de celular que muchas veces se guardan giradas con una etiqueta de orientación
     with Image.open(path) as photo:
         original = np.array(ImageOps.exif_transpose(photo).convert("RGB"))
 
-    # El mismo preprocesamiento del entrenamiento: redimensión bilineal, redondeo a enteros y valores entre 0 y 1
-    resized = tf.image.resize(original, (IMG_SIZE, IMG_SIZE), method="bilinear")
+    # El mismo preprocesamiento del entrenamiento que es redimensionar, redondear a enteros y valores entre 0 y 1
+    resized = tf.image.resize(original, (IMG_SIZE, IMG_SIZE), method = "bilinear")
     resized = tf.cast(tf.clip_by_value(tf.round(resized), 0, 255), tf.float32) / 255.0
+    
     return original, resized
 
-
 def predict_mask(model, image, original_shape):
-    ''' Predice la clase de cada píxel y regresa la máscara al tamaño original de la foto '''
+    ''' Predice la clase de cada pixel y regresa la máscara al tamaño original de la foto '''
 
-    logits = model(image[tf.newaxis, ...], training=False)
-    mask = tf.argmax(logits[0], axis=-1)
+    # El modelo recibe batches, así que se agrega una dimensión para tener un batch de una sola foto
+    logits = model(image[tf.newaxis, ...], training = False)
+
+    # La clase de cada píxel es la de mayor calificación, el último eje es el de las 150 clases
+    mask = tf.argmax(logits[0], axis = -1)
 
     # Vecino más cercano para regresar al tamaño original sin mezclar clases
-    mask = tf.image.resize(mask[..., tf.newaxis], original_shape[:2], method="nearest")
+    mask = tf.image.resize(mask[..., tf.newaxis], original_shape[:2], method = "nearest")
+
     return mask[..., 0].numpy().astype(np.int32)
 
-
 def find_real_mask(path):
-    ''' Busca la máscara real si la foto pertenece al dataset; regresa None si no existe '''
+    ''' Busca la máscara real si la foto pertenece al dataset, regresa None si no existe '''
 
     for split in SPLITS:
-        mask_path = ANNOTATIONS_DIR / split / f"{Path(path).stem}.png"
+        mask_path = ANNOTATIONS_DIR / split / (Path(path).stem + ".png")
+        
         if mask_path.exists():
-            mask = tf.io.decode_png(tf.io.read_file(str(mask_path)), channels=1)[..., 0].numpy().astype(np.int32)
-
-            # Igual que en el entrenamiento: las clases 1 a 150 pasan a 0 a 149 y la clase 0 queda marcada con -1 para ignorarse
+            mask = np.array(Image.open(mask_path)).astype(np.int32)
+            
+            # Igual que en el entrenamiento las clases 1 a 150 pasan de 0 a 149 y la clase 0 queda en -1 para ignorarse
             return mask - 1
 
     return None
 
-
 def image_metrics(real, predicted):
     ''' Exactitud por píxel y mIoU de una sola imagen, sin contar los píxeles de la clase 0 '''
 
+    # Solo se comparan los píxeles que no son de la clase 0
     valid = real >= 0
-    accuracy = np.mean(real[valid] == predicted[valid])
+    real = real[valid]
+    predicted = predicted[valid]
 
-    # El mIoU se promedia sobre las clases que aparecen en la máscara real o en la predicha
+    accuracy = np.mean(real == predicted)
+
+    # El IoU se calcula para cada clase que aparece en la máscara real o en la predicha
     ious = []
-    for class_id in np.union1d(np.unique(real[valid]), np.unique(predicted[valid])):
-        intersection = np.sum((real == class_id) & (predicted == class_id) & valid)
-        union = np.sum(((real == class_id) | (predicted == class_id)) & valid)
+    for class_id in np.unique(np.concatenate([real, predicted])):
+        intersection = np.sum((real == class_id) & (predicted == class_id))
+        union = np.sum((real == class_id) | (predicted == class_id))
         ious.append(intersection / union)
 
     return accuracy, np.mean(ious)
 
-
 def colorize(mask):
-    ''' Convierte una máscara de clases en una imagen de colores; los píxeles ignorados quedan en negro '''
+    ''' Convierte una máscara de clases en una imagen de colores, los píxeles ignorados quedan en negro '''
 
-    colored = COLORS[np.clip(mask, 0, NUM_CLASSES - 1)]
+    # Cada número de clase se usa como índice en la tabla de colores
+    colored = COLORS[np.clip(mask, 0, NUM_CLASSES -1)]
     colored[mask < 0] = 0
+
     return colored
 
+def detected_classes(predicted, count):
+    ''' Regresa las clases de la predicción con su número de píxel de la que ocupa más área a la que ocupa menos '''
+
+    classes, counts = np.unique(predicted, return_counts = True)
+
+    # argsort ordena de menor a mayor, [::-1] lo invierte y [:count] se queda con las primeras
+    order = np.argsort(counts)[::-1][:count]
+
+    return classes[order], counts[order]
 
 def save_figure(original, predicted, real, names, output_file):
-    ''' Guarda la foto original, la máscara predicha, la máscara sobre la foto y la máscara real si existe '''
+    ''' GUarda la foto original, la máscara predicha, la máscara sobre la foto y la máscara real si existe '''
 
-    panels = [("Foto original", original), ("Máscara predicha", colorize(predicted))]
-
-    # La máscara encima de la foto, mitad foto y mitad color
+    # La máscara encima de la foto es mitad foto y mitad color
     overlay = (0.5 * original + 0.5 * colorize(predicted)).astype(np.uint8)
-    panels.append(("Predicción sobre la foto", overlay))
+
+    panels = [("Foto original", original), ("Máscara predicha", colorize(predicted)), ("Predicción sobre la foto", overlay)]
 
     if real is not None:
         panels.append(("Máscara real", colorize(real)))
 
-    # La altura de la figura sigue la proporción de la foto, más un espacio abajo para la leyenda
-    legend_height = 0.45
-    height = 4 * original.shape[0] / original.shape[1] + 0.5 + legend_height
-    fig, axes = plt.subplots(1, len(panels), figsize=(4 * len(panels), height))
-    for ax, (title, picture) in zip(axes, panels):
-        ax.imshow(picture)
-        ax.set_title(title)
-        ax.axis("off")
+    fig, axes = plt.subplots(1, len(panels), figsize = (4 * len(panels), 4.5))
 
-    # Leyenda con las clases que ocupan más área en la predicción
-    classes, counts = np.unique(predicted, return_counts=True)
-    order = np.argsort(counts)[::-1][:LEGEND_CLASSES]
-    handles = [Patch(color=COLORS[classes[i]] / 255, label=names.get(classes[i] + 1, str(classes[i] + 1))) for i in order]
-    fig.legend(handles=handles, loc="lower center", ncol=min(len(handles), 5), frameon=False)
+    for i in range(len(panels)):
+        title, picture = panels[i]
+        axes[i].imshow(picture)
+        axes[i].set_title(title)
+        axes[i].axis("off")
 
-    fig.tight_layout(rect=(0, legend_height / height, 1, 1))
-    fig.savefig(output_file, dpi=150, bbox_inches="tight")
+    # Leyenda con un cuadro del color de cada clase detectada
+    classes, counts = detected_classes(predicted, LEGEND_CLASSES)
+    handles = []
+    for class_id in classes:
+        handles.append(Patch(color = COLORS[class_id] / 255, label = names[class_id + 1]))
+
+    fig.legend(handles = handles, loc = "lower center", ncol = 5, frameon = False)
+
+    # rect deja libre la parte de abajo de la figura para la leyenda
+    fig.tight_layout(rect = (0, 0.12, 1, 1))
+    fig.savefig(output_file, dpi = 150, bbox_inches = "tight")
     plt.close(fig)
 
-
-def list_images(arguments):
-    ''' Junta las fotos indicadas; si se pasa una carpeta, se toman todas las fotos que contiene '''
-
-    images = []
-    for argument in arguments:
-        path = Path(argument)
-        if path.is_dir():
-            images += sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)
-        else:
-            images.append(path)
-
-    return images
-
-
 def main():
-    ''' Segmenta cada foto indicada e imprime las clases detectadas '''
+    ''' Pide un modelo y una o varias fotos y las segmenta cada una e imprime las clases detectadas '''
 
-    # Uso: python src/predict.py v1 foto.jpg otra_foto.jpg carpeta_con_fotos/
-    if len(sys.argv) < 3:
-        sys.exit("Uso: python src/predict.py <experimento> <foto o carpeta> [más fotos o carpetas]")
+    experiment = input("Ingrese el nombre del modelo a usar: ").strip()
 
-    experiment = sys.argv[1]
-    images = list_images(sys.argv[2:])
+    # Se vuelve a pedir el nombre hasta que exista el modelo en models/
+    while not (MODELS_DIR / f"{experiment}.keras").exists():
+        print(f"No existe models/{experiment}.keras, intenta de nuevo")
+        experiment = input("Ingrese el nombre del modelo a usar: ").strip()
+
     output_dir = RESULTS_DIR / "predicciones" / experiment
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents = True, exist_ok = True)
 
-    # compile=False porque solo se necesita el modelo para predecir
-    model = tf.keras.models.load_model(MODELS_DIR / f"{experiment}.keras", compile=False)
+    # compile = False porque solo se necesita el modelo para predecir, no para seguir entrenando
+    model = tf.keras.models.load_model(MODELS_DIR / f"{experiment}.keras", compile = False)
     names = load_class_names()
 
-    for path in images:
+    # Se piden fotos hasta que se deje la ruta vacía
+    while True:
+        path = input("\nRuta de la foto, enter para terminar: ").strip()
+        if path == "":
+            break
+
+        path = Path(path)
+        if not path.exists():
+            print("No existe ese archivo, intenta de nuevo")
+            continue
+
         original, image = load_image(path)
         predicted = predict_mask(model, image, original.shape)
         real = find_real_mask(path)
 
-        print(f"\n{path.name}")
-
-        # Porcentaje de la foto que ocupa cada clase detectada
-        classes, counts = np.unique(predicted, return_counts=True)
-        for i in np.argsort(counts)[::-1][:LEGEND_CLASSES]:
-            print(f"  {names.get(classes[i] + 1, classes[i] + 1)}: {counts[i] / predicted.size * 100:.1f}%")
+        # Porcentaje de la foto que ocupa cada clase detectada, el nombre usa class_id + 1 porque la clase 0 se ignoró
+        classes, counts = detected_classes(predicted, LEGEND_CLASSES)
+        for class_id, count in zip(classes, counts):
+            print(f"{names[class_id + 1]}: {count / predicted.size * 100:.1f}%")
 
         if real is not None:
             accuracy, miou = image_metrics(real, predicted)
-            print(f"  Con máscara real: exactitud {accuracy:.3f}, mIoU {miou:.3f}")
+            print(f"Con máscara real: exactitud {accuracy:.3f}, mIoU: {miou:.3f}")
         else:
-            print("  Sin máscara real, solo se muestra la predicción")
+            print("Sin máscara real, solo se muestra la predicción")
 
         output_file = output_dir / f"{path.stem}.png"
         save_figure(original, predicted, real, names, output_file)
-        print(f"  Figura guardada en {output_file}")
-
+        print (f"Figura guardada en {output_file}")
 
 if __name__ == "__main__":
     main()
