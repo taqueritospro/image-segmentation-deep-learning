@@ -101,7 +101,7 @@ EOF
 ```
 image-segmentation-deep-learning/
 ├── data/      # aquí se descarga ADE20K, no se sube
-├── models/    # modelos .keras entrenados, no se suben
+├── models/    # modelos exportados *_final.keras, los checkpoints de entrenamiento no se suben
 ├── src/       # descarga, pipeline de datos, modelo, entrenamiento y evaluación
 ├── results/   # gráficas, métricas y tabla de experimentos
 ├── paper/     # paper del proyecto en PDF
@@ -121,6 +121,14 @@ python src/train.py
 El script pide el nombre del experimento, una descripción, el número de épocas, la tasa de aprendizaje y si se usa data augmentation, si ya existe un modelo con ese nombre pide otro para no sobrescribir un entrenamiento anterior. Los filtros iniciales, los niveles de la U-Net y el dropout siguen como constantes al inicio de `src/train.py`. El mejor modelo según el mIoU de validación se guarda en `models/<experimento>.keras`, el historial y las curvas de loss y mIoU en `results/experimentos/<experimento>/` y se agrega una fila a `results/experimentos/tabla_experimentos.csv`.
 
 Cada entrenamiento de 50 épocas tarda alrededor de 4 horas con una RTX 3050 de 4 GB.
+
+### Exportar el modelo
+
+```bash
+python src/export_model.py
+```
+
+Pide el nombre de un modelo entrenado y lo guarda como `models/<experimento>_final.keras` sin el estado del optimizador Adam que solo ssirve para seguir entrenando, así el archivo pasa de 165MB a 35MB el cual si se puede subir al repositorio. Las predicciones y la interfaz usan este modelo exportado.
 
 ### Evaluación
 

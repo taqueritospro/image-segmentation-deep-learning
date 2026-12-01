@@ -49,11 +49,11 @@ def main():
 
     # Los modelos disponibles son los archivos .keras que hay en models/
     experiments = []
-    for path in sorted(MODELS_DIR.glob("*.keras")):
+    for path in sorted(MODELS_DIR.glob("*_final.keras")):
         experiments.append(path.stem)
 
     if len(experiments) == 0:
-        st.error("No hay modelos en models/, primero hay que entrenar uno con src/train.py")
+        st.error("No hay modelos exportados en models/, primero hay que exportar uno con src/export_model.py")
         return
 
     # Por defecto se elige el último modelo de la lista
