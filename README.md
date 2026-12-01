@@ -128,7 +128,7 @@ Cada entrenamiento de 50 épocas tarda alrededor de 4 horas con una RTX 3050 de 
 python src/export_model.py
 ```
 
-Pide el nombre de un modelo entrenado y lo guarda como `models/<experimento>_final.keras` sin el estado del optimizador Adam que solo ssirve para seguir entrenando, así el archivo pasa de 165MB a 35MB el cual si se puede subir al repositorio. Las predicciones y la interfaz usan este modelo exportado.
+Pide el nombre de un modelo entrenado y lo guarda como `models/<experimento>_final.keras` sin el estado del optimizador Adam que solo sirve para seguir entrenando, así el archivo pasa de 165MB a 33.3MB el cual sí se puede subir al repositorio. Las predicciones y la interfaz usan este modelo exportado.
 
 ### Evaluación
 
@@ -152,7 +152,7 @@ Pide el nombre del modelo y después la ruta de una foto a la vez hasta que se d
 streamlit run app/app.py
 ```
 
-Abre en el navegador una página local en `http://localhost:8501` donde se elige el modelo, se sube una foto y se muestra la foto original, la máscara predicha, la máscara sobre la foto y las clases detectadas con el porcentaje de la foto que ocupa cada una y en caso de que la foto sea del dataset también muestra la máscara real con su exactitud y su mIoU.
+Abre en el navegador una página local en `http://localhost:8501` donde se elige uno de los modelos exportados, se sube una foto y se muestra la foto original, la máscara predicha, la máscara sobre la foto y las clases detectadas con el porcentaje de la foto que ocupa cada una y en caso de que la foto sea del dataset también muestra la máscara real con su exactitud y su mIoU.
 
 ### Pruebas del entorno
 
