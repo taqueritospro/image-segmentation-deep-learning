@@ -1,48 +1,46 @@
-# Segmentación semántica de escenas con U-Net
+# Semantic Scene Segmentation with U-Net
 
-Proyecto de Deep Learning 
+Deep learning course project (SMA0401C Learning and AI subcompetency).
 
-Subcompetencia SMA0401C Aprendizaje e IA
-
-El objetivo es entrenar un modelo de aprendizaje profundo que asigne a cada píxel de una imagen una de 150 clases, por ejemplo cielo, pared, árbol, persona, calle o carro. Se usa una arquitectura U-Net entrenada desde cero usando los frameworks TensorFlow y Keras y se documentan los métodos para mejorarla en un paper.
+The goal is to train a deep learning model that assigns each pixel of an image to one of 150 classes, such as sky, wall, tree, person, road or car. It uses a U-Net architecture trained from scratch with TensorFlow and Keras, and the methods used to improve it are documented in a paper.
 
 ## Dataset
 
-Se usa ADE20K en la versión del Scene Parsing Benchmark, conocida como SceneParse150. Contiene 20,210 imágenes de entrenamiento y 2,000 de validación con sus máscaras, 150 clases y escenas de interiores y exteriores.
+The project uses ADE20K in its Scene Parsing Benchmark version, known as SceneParse150. It has 20,210 training images and 2,000 validation images with their masks, 150 classes, and both indoor and outdoor scenes.
 
-Página oficial: http://sceneparsing.csail.mit.edu/
+Official page: http://sceneparsing.csail.mit.edu/
 
-El dataset no se incluye en este repositorio. Sus imágenes se publican solo para uso no comercial, de investigación y educativo. Los términos de uso están en https://github.com/CSAILVision/ADE20K#terms
+The dataset is not included in this repository. Its images are released only for non-commercial, research and educational use. The terms of use are at https://github.com/CSAILVision/ADE20K#terms
 
-### Descarga
+### Download
 
-Desde la raíz del repositorio y con el entorno activo:
+From the repository root, with the environment active:
 
 ```bash
 python src/download_data.py
 ```
 
-El script descarga el zip oficial, que pesa alrededor de 1 GB, después lo descomprime en `data/`, borra el zip y verifica que estén las 20,210 imágenes de entrenamiento con las 2,000 de validación con máscaras, en caso de que el dataset ya esté en `data/` solo hace la verificación.
+The script downloads the official zip (about 1 GB), extracts it into `data/`, deletes the zip, and checks that all 20,210 training images and 2,000 validation images have their masks. If the dataset is already in `data/`, it only runs the check.
 
-### Exploración
+### Exploration
 
 ```bash
 python src/explore_data.py
 ```
 
-Verifica que cada imagen tenga su máscara del mismo tamaño, mide las imágenes y calcula la distribución de las clases. Los resultados se guardan en `results/exploracion/`.
+Checks that every image has a mask of the same size, measures the images and computes the class distribution. The results are saved in `results/exploracion/`.
 
-### Separación de datos
+### Data split
 
-Las anotaciones del set de prueba oficial no son públicas, por eso el set de entrenamiento oficial se divide en entrenamiento y validación con una semilla fija y las 2,000 imágenes de validación oficiales se usan como set de prueba.
+The annotations of the official test set are not public. For that reason, the official training set is split into training and validation with a fixed seed, and the 2,000 official validation images are used as the test set.
 
-## Requisitos
+## Requirements
 
-- Linux. El proyecto se desarrolla en Fedora 45 (anteriormente Fedora 44).
+- Linux. The project was developed on Fedora 45 (previously Fedora 44).
 - Python 3.13.
-- GPU NVIDIA con el driver instalado. Es opcional, pero sin ella el entrenamiento es mucho más lento.
+- An NVIDIA GPU with its driver installed. It's optional, but training is much slower without it.
 
-## Instalación
+## Installation
 
 ```bash
 git clone https://github.com/taqueritospro/image-segmentation-deep-learning.git
@@ -53,108 +51,108 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Para comprobar que TensorFlow detecta la GPU:
+To check that TensorFlow detects the GPU:
 
 ```bash
 python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"
 ```
 
-Si no se cuenta con una GPU NVIDIA, se debe instalar `tensorflow==2.21.0` en lugar de `tensorflow[and-cuda]`.
+Without an NVIDIA GPU, install `tensorflow==2.21.0` instead of `tensorflow[and-cuda]`.
 
-## Problemas comunes
+## Troubleshooting
 
-### TensorFlow no detecta la GPU por libcusolver.so.11
+### TensorFlow doesn't detect the GPU because of libcusolver.so.11
 
-Si el comando anterior devuelve una lista vacía y aparece el aviso `Cannot dlopen some GPU libraries` se puede ver qué librería falló con el registro detallado de TensorFlow:
+If the previous command returns an empty list and you see the warning `Cannot dlopen some GPU libraries`, TensorFlow's verbose log shows which library failed:
 
 ```bash
 TF_CPP_MAX_VLOG_LEVEL=3 python -c "import tensorflow as tf; tf.config.list_physical_devices('GPU')" 2>&1 | grep -i "could not load"
 ```
 
-En este proyecto al momento de probar esto se hizo con Fedora 44 y TensorFlow 2.21.0, la única librería que falló fue `libcusolver.so.11`. Pip sí la instala dentro de `.venv`, pero TensorFlow no la busca en esa carpeta. La solución es agregar las carpetas de librerías de NVIDIA a `LD_LIBRARY_PATH` cada vez que se activa el entorno:
+When this was tested on Fedora 44 with TensorFlow 2.21.0, the only library that failed was `libcusolver.so.11`. Pip does install it inside `.venv`, but TensorFlow doesn't look for it there. The fix is to add the NVIDIA library folders to `LD_LIBRARY_PATH` every time the environment is activated:
 
 ```bash
 cat >> .venv/bin/activate << 'EOF'
 
-# Librerías de CUDA instaladas por pip: TensorFlow no encuentra libcusolver por sí solo
+# CUDA libraries installed by pip: TensorFlow doesn't find libcusolver on its own
 NVIDIA_LIBS=$(find "$VIRTUAL_ENV"/lib*/python3.13/site-packages/nvidia -maxdepth 2 -type d -name lib | paste -sd:)
 export LD_LIBRARY_PATH="$NVIDIA_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 EOF
 ```
 
-La ruta usa `lib*` porque algunas distribuciones crean el entorno en `lib` y otras, como Fedora, en `lib64`. Después hay que abrir una terminal nueva, activar el entorno y volver a comprobar la GPU.
+The path uses `lib*` because some distributions create the environment in `lib` and others, like Fedora, in `lib64`. Then open a new terminal, activate the environment and check the GPU again.
 
-### TensorFlow solo usa una parte de la memoria de la GPU
+### TensorFlow only uses part of the GPU memory
 
-Con su configuración por defecto TensorFlow solo logró reservar 2,176 MB de los 4 GB de la RTX 3050, con el administrador de memoria `cuda_malloc_async` de CUDA llegó a 3,648 MB y por eso el entrenamiento se hizo con esta configuración. Para usarla cada vez que se activa el entorno:
+With its default settings, TensorFlow could only reserve 2,176 MB of the RTX 3050's 4 GB. With CUDA's `cuda_malloc_async` memory allocator it reached 3,648 MB, so training used that setting. To use it every time the environment is activated:
 
 ```bash
 cat >> .venv/bin/activate << 'EOF'
 
-# Administrador de memoria de CUDA, permite que TensorFlow use más memoria de la GPU
+# CUDA memory allocator, lets TensorFlow use more GPU memory
 export TF_GPU_ALLOCATOR=cuda_malloc_async
 EOF
 ```
 
-## Estructura del repositorio
+## Repository structure
 
 ```
 image-segmentation-deep-learning/
-├── data/      # aquí se descarga ADE20K, no se sube
-├── models/    # modelos exportados *_final.keras, los checkpoints de entrenamiento no se suben
-├── src/       # descarga, pipeline de datos, modelo, entrenamiento y evaluación
-├── results/   # gráficas, métricas y tabla de experimentos
-├── paper/     # paper del proyecto en PDF
-└── app/       # interfaz para generar predicciones
+├── data/      # ADE20K is downloaded here; not committed
+├── models/    # exported *_final.keras models; training checkpoints are not committed
+├── src/       # download, data pipeline, model, training and evaluation
+├── results/   # plots, metrics and experiment table
+├── paper/     # project paper (PDF)
+└── app/       # interface to generate predictions
 ```
 
-## Uso
+## Usage
 
-Todos los comandos se corren desde la raíz del repositorio y con el entorno activo.
+Run every command from the repository root with the environment active.
 
-### Entrenamiento
+### Training
 
 ```bash
 python src/train.py
 ```
 
-El script pide el nombre del experimento, una descripción, el número de épocas, la tasa de aprendizaje y si se usa data augmentation, si ya existe un modelo con ese nombre pide otro para no sobrescribir un entrenamiento anterior. Los filtros iniciales, los niveles de la U-Net y el dropout siguen como constantes al inicio de `src/train.py`. El mejor modelo según el mIoU de validación se guarda en `models/<experimento>.keras`, el historial y las curvas de loss y mIoU en `results/experimentos/<experimento>/` y se agrega una fila a `results/experimentos/tabla_experimentos.csv`.
+The script asks for the experiment name, a description, the number of epochs, the learning rate and whether to use data augmentation. If a model with that name already exists, it asks for another name so a previous run isn't overwritten. The initial filters, U-Net levels and dropout stay as constants at the top of `src/train.py`. The best model by validation mIoU is saved in `models/<experiment>.keras`, the history and the loss and mIoU curves in `results/experimentos/<experiment>/`, and a row is added to `results/experimentos/tabla_experimentos.csv`.
 
-Cada entrenamiento de 50 épocas tarda alrededor de 4 horas con una RTX 3050 de 4 GB.
+Each 50-epoch training run takes about 4 hours on a 4 GB RTX 3050.
 
-### Exportar el modelo
+### Exporting the model
 
 ```bash
 python src/export_model.py
 ```
 
-Pide el nombre de un modelo entrenado y lo guarda como `models/<experimento>_final.keras` sin el estado del optimizador Adam que solo sirve para seguir entrenando, así el archivo pasa de 165MB a 33.3MB el cual sí se puede subir al repositorio. Las predicciones y la interfaz usan este modelo exportado.
+Asks for the name of a trained model and saves it as `models/<experiment>_final.keras` without the Adam optimizer state, which is only needed to keep training. This takes the file from 165 MB to 33.3 MB, small enough to commit. Predictions and the interface use this exported model.
 
-### Evaluación
+### Evaluation
 
 ```bash
 python src/evaluate.py
 ```
 
-Pide el nombre del modelo, lo evalúa en validación y en prueba, calcula la loss, la exactitud por píxel, el mIoU y el IoU de cada clase y lo compara con la frecuencia de cada clase en entrenamiento, los resultados se guardan en `results/evaluacion/<experimento>/`.
+Asks for the model name and evaluates it on the validation and test sets. It computes the loss, pixel accuracy, mIoU and per-class IoU, and compares each class's IoU with its frequency in training. Results are saved in `results/evaluacion/<experiment>/`.
 
-### Predicciones
+### Predictions
 
 ```bash
 python src/predict.py
 ```
 
-Pide el nombre del modelo y después la ruta de una foto a la vez hasta que se deja vacía, para cada foto predice la clase de cada píxel y guarda una figura por foto en `results/predicciones/<experimento>/` con la foto original, la máscara predicha y la máscara sobre la foto, en caso de que la foto sea del dataset también muestra la máscara real, en la consola imprime las clases detectadas con el porcentaje de la foto que ocupa cada una, las figuras no se suben al repositorio porque pueden mostrar imágenes de ADE20K.
+Asks for the model name and then for the path of one photo at a time, until you leave it empty. For each photo it predicts the class of every pixel and saves a figure in `results/predicciones/<experiment>/` with the original photo, the predicted mask and the mask over the photo. If the photo comes from the dataset, it also shows the ground-truth mask. The console prints the detected classes and the percentage of the photo each one covers. The figures aren't committed because they may show ADE20K images.
 
-### Interfaz
+### Interface
 
 ```bash
 streamlit run app/app.py
 ```
 
-Abre en el navegador una página local en `http://localhost:8501` donde se elige uno de los modelos exportados, se sube una foto y se muestra la foto original, la máscara predicha, la máscara sobre la foto y las clases detectadas con el porcentaje de la foto que ocupa cada una y en caso de que la foto sea del dataset también muestra la máscara real con su exactitud y su mIoU.
+Opens a local page at `http://localhost:8501` where you pick one of the exported models and upload a photo. It shows the original photo, the predicted mask, the mask over the photo, and the detected classes with the percentage of the photo each one covers. If the photo comes from the dataset, it also shows the ground-truth mask with its accuracy and mIoU.
 
-### Pruebas del entorno
+### Environment checks
 
 ```bash
 python src/data.py
@@ -162,30 +160,32 @@ python src/gpu_memory_probe.py
 python src/gpu_benchmark.py --allocator async
 ```
 
-`data.py` revisa el pipeline de datos y mide la velocidad con y sin caché y la RAM usada, `gpu_memory_probe.py` mide cuánta memoria de la GPU puede reservar TensorFlow con cada configuración de memoria y `gpu_benchmark.py` mide el tiempo por paso de una U-Net de prueba con distintos tamaños de batch, filtros y precisión numérica, con `--allocator async` usa el mismo administrador de memoria del entrenamiento y guarda el resultado en `results/gpu/benchmark_async.csv`.
+- `data.py` checks the data pipeline and measures its speed with and without cache, plus the RAM it uses.
+- `gpu_memory_probe.py` measures how much GPU memory TensorFlow can reserve with each memory setting.
+- `gpu_benchmark.py` measures the time per step of a test U-Net with different batch sizes, filters and numeric precision. With `--allocator async` it uses the same memory allocator as training and saves the result in `results/gpu/benchmark_async.csv`.
 
-## Resultados
+## Results
 
-| Experimento | Cambio | mIoU validación | mIoU prueba |
+| Experiment | Change | Validation mIoU | Test mIoU |
 |---|---|---|---|
-| v1 | U-Net base desde cero | 0.144 | 0.144 |
-| v2 | v1 con volteo horizontal aleatorio | 0.160 | 0.166 |
- 
-El detalle de cada experimento está en `results/experimentos/` y en el paper.
+| v1 | Baseline U-Net trained from scratch | 0.144 | 0.144 |
+| v2 | v1 with random horizontal flip | 0.160 | 0.166 |
 
-## Estado del proyecto
+Details of each experiment are in `results/experimentos/` and in the paper. The paper and the code comments are in Spanish.
 
-Esta es la versión final del proyecto, el modelo todavía se puede mejorar con los siguientes ajustes cada uno cambia una cosa respecto al anterior, los cuales son:
+## Project status
 
-1. Dropout en el decodificador y regularización L2 para seguir reduciendo el sobreajuste (overfit).
-2. Pesos por clase en la función de costo para mejorar las clases poco frecuentes.
-3. Entrenar durante más épocas ya que la mejor época de v2 fue la última y tuvo posibilidad de mejorar.
-4. Transfer learning con un codificador preentrenado en caso de que el modelo desde cero deje de funcionar.
-5. Una interfaz más elaborada en html con diseño de tipo chat, esto no mejora el modelo pero si la experiencia de usuario.
+This is the final version of the project. The model can still be improved with these changes, each one changing a single thing from the previous one:
 
-## Cita del dataset
+1. Dropout in the decoder and L2 regularization to keep reducing overfitting.
+2. Class weights in the loss function to improve rare classes.
+3. Training for more epochs, since v2's best epoch was its last one and it still had room to improve.
+4. Transfer learning with a pretrained encoder, if the model trained from scratch stops improving.
+5. A more polished HTML interface with a chat-style design. This doesn't improve the model, but it does improve the user experience.
 
-B. Zhou, H. Zhao, X. Puig, S. Fidler, A. Barriuso y A. Torralba, "Scene Parsing through ADE20K Dataset", Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, 2017. MIT CSAIL.
+## Dataset citation
+
+B. Zhou, H. Zhao, X. Puig, S. Fidler, A. Barriuso and A. Torralba, "Scene Parsing through ADE20K Dataset", Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition, 2017. MIT CSAIL.
 
 ```bibtex
 @inproceedings{zhou2017scene,
@@ -196,10 +196,10 @@ B. Zhou, H. Zhao, X. Puig, S. Fidler, A. Barriuso y A. Torralba, "Scene Parsing 
 }
 ```
 
-## Autor
+## Author
 
 Oswaldo Isaias Hernández Santes
 
-## Licencia
+## License
 
-El código se publica bajo la licencia MIT, ver el archivo LICENSE. El dataset ADE20K conserva su propia licencia y no forma parte de este repositorio.
+The code is released under the MIT license; see the LICENSE file. The ADE20K dataset keeps its own license and is not part of this repository.
